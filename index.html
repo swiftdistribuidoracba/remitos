@@ -154,6 +154,11 @@ ul.fotolog li.err{border-color:var(--warn);color:var(--warn)}
 .etq{font-size:12px;color:var(--muted)}
 details summary{cursor:pointer;color:var(--muted);font-size:14px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+html.emp #nuevoCli,html.emp #editCli,html.emp #tab-res,html.emp #view-res,html.emp #terceros-l,html.emp #prep-armar{display:none!important}
+.prep-it{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.prep-it:first-child{border-top:0}
+.prep-row{display:flex;gap:6px;align-items:center;margin:4px 0}.prep-row select{flex:1;min-width:0}.prep-row input{width:90px}
+.empbar{display:flex;gap:8px;align-items:center;justify-content:space-between}
 </style>
 
 <div class="wrap">
@@ -167,6 +172,19 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px}
   <div id="dbmsg" class="status err" hidden></div>
 
   <div id="view-nuevo" style="display:flex;flex-direction:column;gap:14px">
+    <section class="card" id="prep-card">
+      <div class="step"><h2 id="prep-tit">Remitos para el repartidor</h2></div>
+      <div id="prep-activo" class="status" hidden></div>
+      <div id="prep-list" class="hist"></div>
+      <details id="prep-armar"><summary>Preparar un remito para el repartidor</summary>
+        <p class="hint" style="margin-top:8px">Elegí cliente, cortes y precio. El repartidor solo carga los kilos y la firma; no puede cambiar los precios. Si agrega otro corte, va a precio de lista.</p>
+        <label>Cliente<select id="prep-cli"></select></label>
+        <div id="prep-rows"></div>
+        <button class="btn ghost small" id="prep-add" style="margin-top:6px">+ Agregar corte</button>
+        <label style="margin-top:8px">Nota para el repartidor (opcional)<input id="prep-obs" maxlength="200"></label>
+        <button class="btn small" id="prep-guardar" style="margin-top:8px">Guardar remito preparado</button>
+      </details>
+    </section>
     <div id="corrbar" class="status err corrbar" hidden><span>Corrigiendo el remito <b id="corrnum"></b>. Se guarda con el mismo número. Si no firma de nuevo, se conserva la firma anterior.</span><button class="btn ghost small" id="corrcancel">Cancelar</button></div>
     <section class="card">
       <div class="step"><b>1</b><h2>Cliente</h2></div>
@@ -247,7 +265,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px}
       </table></div>
       <div class="total">TOTAL $ <span id="total" class="mono">0</span></div>
       <label hidden style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="guardarPrecios" style="width:auto"> Guardar estos precios para este cliente</label>
-      <label style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="terceros" style="width:auto"> Entrega para terceros (numeración T, no suma en mis ventas)</label>
+      <label id="terceros-l" style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="terceros" style="width:auto"> Entrega para terceros (numeración T, no suma en mis ventas)</label>
     </section>
 
     <section class="card">
@@ -322,6 +340,8 @@ const fmt=n=>Math.round(n).toLocaleString('es-AR');
 const fkg3=n=>n.toLocaleString('es-AR',{minimumFractionDigits:3,maximumFractionDigits:3});
 const fkg=n=>n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
 let db=null, clientes={}, cajas=[], precios={}, remitos=[], guardadoId=null, COSTOS={}, LISTA={}, editando=null;
+const EMP=(()=>{try{return localStorage.getItem('swift_modo')==='repartidor'}catch(_){return false}})(); // modo repartidor: no puede cambiar precios (21/11)
+if(EMP)document.documentElement.classList.add('emp');
 const MARGEN=2000; // costo c/IVA + $2.000, igual que la planilla
 const minimo=costo=>Math.ceil((costo+MARGEN)/100)*100; // regla de Gabriel: redondeado HACIA ARRIBA a la centena
 const hoy=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
@@ -760,7 +780,7 @@ function lineas(){
   return Object.values(g).map(l=>{const kg=Math.round(l.kg*100)/100;
     const pk=l.desc?(precios[l.key]!=null||!l.code?l.key:l.code):l.code; // la clave donde se guarda el precio
     let p=precios[pk]??'',deLista=false;if(p===''&&l.code&&LISTA[l.code]){p=LISTA[l.code];deLista=true}
-    const cs=l.code&&COSTOS[l.code];const bajo=!!(cs&&p&&p<minimo(cs.costo));
+    const cs=l.code&&COSTOS[l.code];const bajo=!EMP&&!!(cs&&p&&p<minimo(cs.costo));if(EMP)deLista=false;
     return{...l,pk,kg,nombre:l.desc||PRODUCTOS[l.code]||('CÓDIGO '+l.code),precio:p,deLista,costo:cs?cs.costo:null,bajo,total:p?Math.round(kg*p):0}}).sort((a,b)=>a.nombre.localeCompare(b.nombre));
 }
 function render(){
@@ -775,7 +795,7 @@ function render(){
   $('boxes').querySelectorAll('.x').forEach(b=>b.onclick=()=>{cajas.splice(+b.dataset.i,1);cajas.forEach((c,i)=>c.dup=cajas.slice(0,i).some(d=>d.raw===c.raw&&c.raw!=='manual'));render()});
   const L=lineas();
   $('boxcount').textContent=cajas.length?`${cajas.length} caja(s) · ${fkg(cajas.reduce((a,c)=>a+c.kg,0))} kg en total`:'';
-  $('lines').innerHTML=L.map(l=>`<tr><td class="num">${fkg(l.kg)}</td><td>${l.nombre} (${l.cajas} ${l.cajas>1?'cajas':'caja'})${l.deLista?'<div class="aviso info">Precio de lista (el cliente no tenía precio para este corte)</div>':''}${l.bajo?`<div class="aviso bajo">⚠ PRECIO BAJO EL MÍNIMO: mínimo $ ${fmt(minimo(l.costo))} (costo $ ${fmt(l.costo)} + $ ${fmt(MARGEN)})</div>`:''}</td><td class="num">$ <input class="price" inputmode="numeric" data-c="${l.pk}" value="${l.precio}" aria-label="Precio ${l.nombre}"></td><td class="num">${l.total?'$ '+fmt(l.total):'—'}</td></tr>`).join('')||'<tr><td colspan="4" style="color:var(--muted)">Las líneas del remito se arman solas al escanear las cajas.</td></tr>';
+  $('lines').innerHTML=L.map(l=>`<tr><td class="num">${fkg(l.kg)}</td><td>${l.nombre} (${l.cajas} ${l.cajas>1?'cajas':'caja'})${l.deLista?'<div class="aviso info">Precio de lista (el cliente no tenía precio para este corte)</div>':''}${l.bajo?`<div class="aviso bajo">⚠ PRECIO BAJO EL MÍNIMO: mínimo $ ${fmt(minimo(l.costo))} (costo $ ${fmt(l.costo)} + $ ${fmt(MARGEN)})</div>`:''}</td><td class="num">${EMP?(l.precio?'$ '+fmt(l.precio):'<span class="pill warn">sin precio</span>'):`$ <input class="price" inputmode="numeric" data-c="${l.pk}" value="${l.precio}" aria-label="Precio ${l.nombre}">`}</td><td class="num">${l.total?'$ '+fmt(l.total):'—'}</td></tr>`).join('')||'<tr><td colspan="4" style="color:var(--muted)">Las líneas del remito se arman solas al escanear las cajas.</td></tr>';
   $('lines').querySelectorAll('input.price').forEach(inp=>{inp.oninput=()=>{const v=parseInt(inp.value.replace(/\D/g,''),10);if(v>0)precios[inp.dataset.c]=v};inp.onchange=()=>{const v=parseInt(inp.value.replace(/\D/g,''),10);if(v>0)precios[inp.dataset.c]=v;else delete precios[inp.dataset.c];const ln=lineas().find(x=>x.pk===inp.dataset.c||x.key===inp.dataset.c);if(ln&&ln.desc&&v>0)precios[ln.key]=v;setTimeout(render,0)}});
   $('total').textContent=fmt(L.reduce((a,l)=>a+l.total,0));
   try{localStorage.setItem('borrador',JSON.stringify({cajas,cliente:$('cliente').value,fecha:$('fecha').value,precios,dia:hoy()}))}catch(_){}
@@ -795,7 +815,7 @@ function showCliente(){
   const c=clientes[$('cliente').value];
   $('clientinfo').innerHTML=c?[c.razon&&`<span>${c.razon}</span>`,c.cuit&&`<span>CUIT ${c.cuit}</span>`,c.dir&&`<span>${c.dir}</span>`,c.tel&&`<span>Tel. ${c.tel}</span>`].filter(Boolean).join(''):'';
   precios={}; corteSel=null; todos=false; renderChips(); render(); // siempre precio de lista (flyer), sin precios recordados por cliente — pedido de Gabriel 19/11
-  $('editCli').hidden=!c;$('preciosCli').hidden=true; if(showCliente.ult!==$('cliente').value){$('editCli').open=false;$('preciosCli').open=false;showCliente.ult=$('cliente').value;llenarEdit()}
+  $('editCli').hidden=!c||EMP;$('preciosCli').hidden=true; if(showCliente.ult!==$('cliente').value){$('editCli').open=false;$('preciosCli').open=false;showCliente.ult=$('cliente').value;llenarEdit()}
 }
 const CAMPOS=['nombre','razon','cuit','tel','dir'];
 function llenarEdit(){const c=clientes[$('cliente').value];if(!c)return;CAMPOS.forEach(k=>$('ec-'+k).value=c[k]||'')}
@@ -1027,7 +1047,7 @@ async function guardarRemito(conFirma){
   const reps=cajas.filter(c=>c.dup||(c.raw&&!['manual','foto'].includes(c.raw)&&cajas.filter(o=>o.raw===c.raw).length>1));
   if(reps.length&&!await preguntar({titulo:'Cajas repetidas',texto:'La misma etiqueta está cargada más de una vez. ¿Guardar igual?',si:'Guardar igual'}))return;
   const bajos=lineas().filter(l=>l.bajo);
-  if(bajos.length&&!await preguntar({titulo:'⚠ Precio bajo el mínimo',si:'Guardar igual',peligro:true,texto:'Estos cortes quedan por debajo del mínimo (costo + $ '+fmt(MARGEN)+', redondeado a la centena):\n'+bajos.map(l=>`${l.nombre}: $ ${fmt(l.precio)} (mínimo $ ${fmt(minimo(l.costo))})`).join('\n')+'\n\n¿Guardar igual?'}))return;
+  if(!EMP&&bajos.length&&!await preguntar({titulo:'⚠ Precio bajo el mínimo',si:'Guardar igual',peligro:true,texto:'Estos cortes quedan por debajo del mínimo (costo + $ '+fmt(MARGEN)+', redondeado a la centena):\n'+bajos.map(l=>`${l.nombre}: $ ${fmt(l.precio)} (mínimo $ ${fmt(minimo(l.costo))})`).join('\n')+'\n\n¿Guardar igual?'}))return;
   if(!editando){const igual=remitos.find(r=>!r.anulado&&r.clienteId===d.clienteId&&r.fecha===d.fecha&&r.total===d.total);
     if(igual&&!await preguntar({titulo:'¿Remito repetido?',texto:`Ya guardaste el remito ${igual.numero} para ${d.cliente.nombre} hoy, con el mismo total ($ ${fmt(d.total)}). ¿Guardar otro igual?`,si:'Guardar otro'}))return}
   $('guardar').disabled=$('guardarSF').disabled=true;
@@ -1058,7 +1078,7 @@ $('nuevo').onclick=()=>{salirCorreccion();$('terceros').checked=false;cajas=[];$
 function renderHist(){
   if(!remitos.length){$('hist').innerHTML='<div class="empty">Todavía no hay remitos guardados. Cuando guardes el primero, aparece acá con su estado de carga en la planilla.</div>';return}
   $('hist').innerHTML=remitos.map((r,i)=>`<div class="hitem${r.anulado?' anul':''}"><div><div class="t">${r.numero} · ${r.cliente?.nombre||''}</div><div class="s">${(r.fecha||'').split('-').reverse().join('/')} · ${r.items?.length||0} corte(s) · recibió ${r.recibe||'—'}${r.corregido?' · corregido':''}${r.anulado?' · anulado: '+(r.motivo||''):''}</div></div>
-   <div class="r"><div class="mono">$ ${fmt(r.total||0)}</div><div class="hacc">${r.anulado?'<span class="pill warn">Anulado</span>':(r.firma?'<span class="pill ok">✓ Firmado</span>':'<span class="pill warn">Sin firmar</span>')+(r.cargado?'<span class="pill ok">En planilla</span>':'<span class="pill pend">Sin cargar</span>')}${!r.anulado&&!r.firma?`<button class="btn small" data-a="fir" data-i="${i}">Firmar</button>`:''}<button class="btn ghost small" data-a="ver" data-i="${i}">Ver</button>${r.anulado||r.cargado?'':`<button class="btn ghost small" data-a="cor" data-i="${i}">Corregir</button>`}${r.anulado?'':`<button class="btn ghost small" data-a="anu" data-i="${i}">Anular</button>`}<button class="btn ghost small" data-a="eli" data-i="${i}">Eliminar</button></div></div></div>`).join('');
+   <div class="r"><div class="mono">$ ${fmt(r.total||0)}</div><div class="hacc">${r.anulado?'<span class="pill warn">Anulado</span>':(r.firma?'<span class="pill ok">✓ Firmado</span>':'<span class="pill warn">Sin firmar</span>')+(r.cargado?'<span class="pill ok">En planilla</span>':'<span class="pill pend">Sin cargar</span>')}${!r.anulado&&!r.firma?`<button class="btn small" data-a="fir" data-i="${i}">Firmar</button>`:''}<button class="btn ghost small" data-a="ver" data-i="${i}">Ver</button>${EMP||r.anulado||r.cargado?'':`<button class="btn ghost small" data-a="cor" data-i="${i}">Corregir</button>`}${EMP||r.anulado?'':`<button class="btn ghost small" data-a="anu" data-i="${i}">Anular</button>`}${EMP?'':`<button class="btn ghost small" data-a="eli" data-i="${i}">Eliminar</button>`}</div></div></div>`).join('');
   $('hist').querySelectorAll('button').forEach(b=>b.onclick=()=>{const r=remitos[+b.dataset.i];
     if(b.dataset.a==='ver')mostrarRemito(r,r.numero,r.firma);
     else if(b.dataset.a==='cor')corregir(r);
@@ -1517,5 +1537,100 @@ function iniciarPedidos(){
 })();
 </script>
 
+<script>
+// ===== Remitos preparados para el repartidor + modo repartidor (21/11) =====
+(function(){
+  let PREPS=[], activo=null;
+  try{activo=JSON.parse(localStorage.getItem('prep_activo')||'null')}catch(_){}
+  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const cortesConCosto=()=>Object.keys(PRODUCTOS).filter(c=>COSTOS[c]).sort((a,b)=>PRODUCTOS[a].localeCompare(PRODUCTOS[b]));
+  const guardarActivo=()=>{try{activo?localStorage.setItem('prep_activo',JSON.stringify(activo)):localStorage.removeItem('prep_activo')}catch(_){}};
+
+  // ---- lista de preparados pendientes
+  function renderPreps(){
+    const pend=PREPS.filter(p=>!p.done&&!p.descartado).sort((a,b)=>a.at.localeCompare(b.at));
+    $('prep-tit').textContent=EMP?'Remitos preparados':'Remitos para el repartidor';
+    $('prep-list').innerHTML=pend.length?pend.map(p=>`<div class="prep-it"><div><div class="t"><b>${esc(p.name)}</b></div><div class="s hint">${p.items.map(i=>esc(i.cut)+' $ '+fmt(i.precio)).join(' · ')}${p.obs?'<br>📝 '+esc(p.obs):''}</div></div>
+      <div class="hacc">${EMP?`<button class="btn small" data-u="${p.id}">Usar</button>`:`<button class="btn ghost small" data-b="${p.id}">Borrar</button>`}</div></div>`).join('')
+      :`<div class="empty">${EMP?'No hay remitos preparados. Si no tenés uno, elegí el cliente abajo: los precios salen de la lista y no se pueden cambiar.':'No hay remitos preparados pendientes.'}</div>`;
+    $('prep-list').querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>usar(PREPS.find(p=>p.id===b.dataset.u)));
+    $('prep-list').querySelectorAll('[data-b]').forEach(b=>b.onclick=async()=>{const p=PREPS.find(x=>x.id===b.dataset.b);
+      if(!await preguntar({titulo:'Borrar remito preparado',texto:p.name+'\nEl repartidor ya no lo va a ver.',si:'Borrar',peligro:true}))return;
+      await db.doc('pedidos/'+p.id).set({...p,done:true,descartado:true})});
+    if(!EMP)$('prep-card').hidden=false; else $('prep-card').hidden=false;
+    mostrarActivo();
+  }
+  function mostrarActivo(){
+    const a=$('prep-activo');
+    if(!activo){a.hidden=true;$('cliente').disabled=false;return}
+    a.hidden=false;a.className='status';
+    a.innerHTML=`<div class="empbar"><span>Usando el remito preparado de <b>${esc(activo.name)}</b>. Cargá los kilos de: ${activo.items.map(i=>esc(i.cut)).join(', ')}${activo.obs?'<br>📝 '+esc(activo.obs):''}</span><button class="btn ghost small" id="prep-soltar">Dejar</button></div>`;
+    $('cliente').disabled=true;
+    $('prep-soltar').onclick=()=>{activo=null;guardarActivo();$('nuevo').click()};
+  }
+  function aplicarPrecios(){if(!activo)return;activo.items.forEach(i=>{precios[i.code]=i.precio})}
+  function usar(p){
+    if(!p)return;$('nuevo').click();
+    activo={id:p.id,name:p.name,clienteId:p.clienteId,items:p.items,obs:p.obs||''};guardarActivo();
+    if(clientes[p.clienteId]){$('cliente').value=p.clienteId;showCliente()}
+    aplicarPrecios();render();mostrarActivo();
+    if(p.obs)$('obs').value='';window.scrollTo({top:0});
+  }
+  // showCliente borra precios: si hay preparado activo, se vuelven a poner los del preparado
+  const _sc=showCliente;showCliente=function(){_sc();if(activo&&$('cliente').value===activo.clienteId){aplicarPrecios();render()}};
+  // "Empezar otro" suelta el preparado
+  const _nuevo=$('nuevo').onclick;$('nuevo').onclick=()=>{activo=null;guardarActivo();$('cliente').disabled=false;_nuevo();mostrarActivo()};
+  // al guardar el remito, el preparado queda entregado
+  const _listo=window.__pedidoListo;
+  window.__pedidoListo=async numero=>{if(_listo)await _listo(numero);if(!activo)return;const p=PREPS.find(x=>x.id===activo.id);
+    if(p)await db.doc('pedidos/'+p.id).set({...p,done:true,remito:numero,entregado:new Date().toISOString()});activo=null;guardarActivo();$('cliente').disabled=false;mostrarActivo()};
+
+  // ---- armar preparado (solo dueño)
+  function filaCorte(code,precio){
+    const d=document.createElement('div');d.className='prep-row';
+    d.innerHTML=`<select class="pc">${'<option value="">Corte…</option>'+cortesConCosto().map(c=>`<option value="${c}"${c===code?' selected':''}>${esc(PRODUCTOS[c])}</option>`).join('')}</select><input class="pp" inputmode="numeric" placeholder="Precio" value="${precio||''}"><button class="x" aria-label="Quitar">×</button>`;
+    d.querySelector('.pc').onchange=e=>{const c=e.target.value;d.querySelector('.pp').value=LISTA[c]||''};
+    d.querySelector('.x').onclick=()=>d.remove();
+    $('prep-rows').append(d);
+  }
+  function llenarCli(){const s=$('prep-cli'),cur=s.value;s.innerHTML='<option value="">Elegí un cliente…</option>'+Object.entries(clientes).sort((a,b)=>a[1].nombre.localeCompare(b[1].nombre)).map(([id,c])=>`<option value="${id}">${esc(c.nombre)}</option>`).join('');s.value=cur}
+  $('prep-armar').addEventListener('toggle',()=>{if($('prep-armar').open){llenarCli();if(!$('prep-rows').children.length)filaCorte()}});
+  $('prep-add').onclick=()=>filaCorte();
+  $('prep-guardar').onclick=async()=>{
+    const cid=$('prep-cli').value,c=clientes[cid];if(!c){flash('Elegí el cliente del remito preparado.',true);return}
+    const items=[...$('prep-rows').children].map(r=>({code:r.querySelector('.pc').value,precio:parseInt((r.querySelector('.pp').value||'').replace(/\D/g,''),10)||0})).filter(i=>i.code);
+    if(!items.length){flash('Agregá al menos un corte.',true);return}
+    if(items.some(i=>!i.precio)){flash('Falta el precio de algún corte.',true);return}
+    const it=items.map(i=>({code:i.code,cut:PRODUCTOS[i.code],qty:0,precio:i.precio}));
+    const id='prep-'+Date.now().toString(36);
+    const doc={id,tipo:'preparado',name:c.nombre,clienteId:cid,items:it,total:0,obs:$('prep-obs').value.trim(),at:new Date().toISOString(),done:false,firma:'prep|'+id};
+    $('prep-guardar').disabled=true;
+    try{await db.doc('pedidos/'+id).set(doc);flash('Remito preparado para '+c.nombre+'. El repartidor ya lo puede usar.');$('prep-rows').innerHTML='';$('prep-obs').value='';$('prep-cli').value='';$('prep-armar').open=false}
+    catch(e){flash('No se pudo guardar ('+(e.message||e.code||'error')+').',true)}
+    $('prep-guardar').disabled=false;
+  };
+
+  // ---- modo repartidor: entrar (dueño) / salir (con clave)
+  const caja=document.createElement('section');caja.className='card';
+  caja.innerHTML=EMP?`<div class="empbar"><span class="hint">Este celular está en <b>modo repartidor</b>: no se pueden cambiar precios ni clientes.</span><button class="btn ghost small" id="emp-salir">Salir</button></div>`
+    :`<div class="empbar"><span class="hint">¿Este celular lo va a usar el repartidor? En modo repartidor no puede cambiar precios, clientes ni anular remitos.</span><button class="btn ghost small" id="emp-entrar">Pasar a modo repartidor</button></div>`;
+  $('view-hist').append(caja);
+  if(EMP){const s=document.createElement('span');s.className='pill warn';s.textContent='Repartidor';s.style.marginLeft='6px';$('sync').after(s);
+    $('emp-salir').onclick=async()=>{const v=await preguntar({titulo:'Salir del modo repartidor',texto:'Escribí la clave del dueño.',input:'Clave',si:'Salir'});
+      let ok=false;try{ok=v&&String(v).trim()===JSON.parse(localStorage.getItem('swift_clave')||'""')}catch(_){}
+      if(!ok){if(v!==false&&v!==null)flash('Clave incorrecta.',true);return}
+      try{localStorage.removeItem('swift_modo')}catch(_){}location.reload()};
+  }else $('emp-entrar').onclick=async()=>{if(!await preguntar({titulo:'Pasar a modo repartidor',texto:'En este celular no se van a poder cambiar precios, clientes ni anular o eliminar remitos.\nPara volver, Historial → Salir, con tu clave.',si:'Pasar'}))return;
+    try{localStorage.setItem('swift_modo','repartidor')}catch(_){}location.reload()};
+
+  // ---- datos
+  (async()=>{const d=await window.claude.use('db');
+    d.collection('pedidos').orderBy('at','desc').limit(200).onSnapshot(s=>{PREPS=s.docs.map(x=>x.data()).filter(p=>p&&p.tipo==='preparado');
+      if(activo&&!PREPS.some(p=>p.id===activo.id&&!p.done)){activo=null;guardarActivo()}
+      renderPreps()},()=>{});
+  })();
+  renderPreps();
+})();
+</script>
 <script>if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 </body></html>
