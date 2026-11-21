@@ -154,7 +154,7 @@ ul.fotolog li.err{border-color:var(--warn);color:var(--warn)}
 .etq{font-size:12px;color:var(--muted)}
 details summary{cursor:pointer;color:var(--muted);font-size:14px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-html.emp #nuevoCli,html.emp #editCli,html.emp #tab-res,html.emp #view-res,html.emp #terceros-l,html.emp #prep-armar{display:none!important}
+html.emp #guardarSF,html.emp #nuevoCli,html.emp #editCli,html.emp #tab-res,html.emp #view-res,html.emp #terceros-l,html.emp #prep-armar{display:none!important}
 .prep-it{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .prep-it:first-child{border-top:0}
 .prep-row{display:flex;gap:6px;align-items:center;margin:4px 0}.prep-row select{flex:1;min-width:0}.prep-row input{width:90px}
@@ -933,6 +933,7 @@ function validar(d,conFirma){
   if(!d.items.length)return 'Cargá al menos una caja.';
   if(d.items.some(i=>!i.precio))return 'Falta el precio de algún corte.';
   if(conFirma&&!firmado&&!(editando&&editando.firma))return 'Falta la firma del cliente.';
+  if(EMP&&conFirma&&!d.recibe)return 'Poné el nombre de quien recibe.';
   if(conFirma&&!d.recibe)return 'Poné el nombre de quien recibe.';
   return null;
 }
@@ -1070,7 +1071,7 @@ async function guardarRemito(conFirma){
   $('guardar').disabled=$('guardarSF').disabled=false;
 }
 $('guardar').onclick=()=>guardarRemito(true);
-$('guardarSF').onclick=async()=>{if(firmado&&!await preguntar({titulo:'Hay una firma dibujada',texto:'¿Guardar el remito con esa firma?',si:'Guardar con firma'}))return;guardarRemito(false)};
+$('guardarSF').onclick=async()=>{if(EMP)return;if(firmado&&!await preguntar({titulo:'Hay una firma dibujada',texto:'¿Guardar el remito con esa firma?',si:'Guardar con firma'}))return;guardarRemito(false)};
 $('pdf').onclick=async()=>{const d=datosRemito();const err=validar(d,false);if(err){flash(err,true);return}await mostrarRemito(d,guardadoId||'BORRADOR',firmado?firmaPNG():null)};
 $('nuevo').onclick=()=>{salirCorreccion();$('terceros').checked=false;cajas=[];$('cliente').value='';showCliente();precios={};$('lecmsg').textContent='';$('fotolog').innerHTML='';$('fotomsg').hidden=true;$('fotolog').hidden=true;$('kg').value='';corteSel=null;renderChips();$('rv').hidden=true;guardadoId=null;$('recibe').value='';$('dni').value='';$('obs').value='';$('borrarFirma').click();$('fecha').value=hoy();render();window.scrollTo({top:0})};
 
