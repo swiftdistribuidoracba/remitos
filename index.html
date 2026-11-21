@@ -1055,10 +1055,10 @@ async function guardarRemito(conFirma){
     let numero,firma,extra={};
     if(editando){ // corrección: mismo número, se conserva la firma si no se volvió a firmar
       numero=editando.numero;firma=firmado?firmaPNG():(editando.firma||null);
-      extra={creado:editando.creado,corregido:new Date().toISOString(),cargado:false};
+      extra={creado:editando.creado,corregido:new Date().toISOString(),cargado:false,hechoPor:editando.hechoPor};
     }else{
       numero=await window.nuevoNumeroRemito($('terceros').checked?'T':null);firma=firmado?firmaPNG():null;
-      extra={creado:new Date().toISOString(),cargado:false};
+      extra={creado:new Date().toISOString(),cargado:false,hechoPor:EMP?'repartidor':'dueño'};
     }
     await db.collection('remitos').doc(numero).set({...d,numero,firma,sinFirma:!firma,...extra,...(String(numero).startsWith('T-')?{tercero:true}:{})});
     if(editando)salirCorreccion();
@@ -1077,7 +1077,7 @@ $('nuevo').onclick=()=>{salirCorreccion();$('terceros').checked=false;cajas=[];$
 // ---- historial
 function renderHist(){
   if(!remitos.length){$('hist').innerHTML='<div class="empty">Todavía no hay remitos guardados. Cuando guardes el primero, aparece acá con su estado de carga en la planilla.</div>';return}
-  $('hist').innerHTML=remitos.map((r,i)=>`<div class="hitem${r.anulado?' anul':''}"><div><div class="t">${r.numero} · ${r.cliente?.nombre||''}</div><div class="s">${(r.fecha||'').split('-').reverse().join('/')} · ${r.items?.length||0} corte(s) · recibió ${r.recibe||'—'}${r.corregido?' · corregido':''}${r.anulado?' · anulado: '+(r.motivo||''):''}</div></div>
+  $('hist').innerHTML=remitos.map((r,i)=>`<div class="hitem${r.anulado?' anul':''}"><div><div class="t">${r.numero} · ${r.cliente?.nombre||''}</div><div class="s">${(r.fecha||'').split('-').reverse().join('/')} · ${r.items?.length||0} corte(s) · recibió ${r.recibe||'—'}${r.corregido?' · corregido':''}${r.hechoPor==='repartidor'?' · <b>hecho por el repartidor</b>':''}${r.anulado?' · anulado: '+(r.motivo||''):''}</div></div>
    <div class="r"><div class="mono">$ ${fmt(r.total||0)}</div><div class="hacc">${r.anulado?'<span class="pill warn">Anulado</span>':(r.firma?'<span class="pill ok">✓ Firmado</span>':'<span class="pill warn">Sin firmar</span>')+(r.cargado?'<span class="pill ok">En planilla</span>':'<span class="pill pend">Sin cargar</span>')}${!r.anulado&&!r.firma?`<button class="btn small" data-a="fir" data-i="${i}">Firmar</button>`:''}<button class="btn ghost small" data-a="ver" data-i="${i}">Ver</button>${EMP||r.anulado||r.cargado?'':`<button class="btn ghost small" data-a="cor" data-i="${i}">Corregir</button>`}${EMP||r.anulado?'':`<button class="btn ghost small" data-a="anu" data-i="${i}">Anular</button>`}${EMP?'':`<button class="btn ghost small" data-a="eli" data-i="${i}">Eliminar</button>`}</div></div></div>`).join('');
   $('hist').querySelectorAll('button').forEach(b=>b.onclick=()=>{const r=remitos[+b.dataset.i];
     if(b.dataset.a==='ver')mostrarRemito(r,r.numero,r.firma);
@@ -1103,7 +1103,7 @@ async function anular(r){
   catch(e){flash('No se pudo anular ('+(e.code||e.message)+').',true)}
 }
 function corregir(r){
-  editando={numero:r.numero,firma:r.firma,creado:r.creado};
+  editando={numero:r.numero,firma:r.firma,creado:r.creado,hechoPor:r.hechoPor||'dueño'};
   $('cliente').value=r.clienteId;showCliente();
   cajas=(r.cajas||[]).map(c=>({...c,dup:false}));
   (r.items||[]).forEach(i=>{if(i.precio)precios[i.key||i.code]=i.precio});
