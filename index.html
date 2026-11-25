@@ -324,7 +324,7 @@ html.emp #guardarSF,html.emp #nuevoCli,html.emp #editCli,html.emp #tab-res,html.
     <p id="rv-ayuda" class="rv-ayuda" hidden><b>Para mandarlo por WhatsApp:</b> mantené apretada la imagen del remito → <b>Compartir imagen</b> → WhatsApp. Así no aparece ningún aviso.</p>
     <img id="rv-img" alt="Remito generado">
     <div class="rv-acc">
-      <button class="btn" id="rv-comp">Compartir imagen (WhatsApp)</button>
+      <button class="btn" id="rv-comp">📤 Mandar al grupo de WhatsApp</button>
       <button class="btn ghost" id="rv-jpg">Descargar JPG</button>
       <button class="btn ghost" id="rv-pdf">Descargar PDF</button>
       <a class="btn ghost" id="rv-wa" target="_blank" rel="noopener" href="#">Mandar el detalle por WhatsApp</a>
@@ -1022,11 +1022,19 @@ $('rv-jpg').onclick=async()=>{const dl=await claude.use('downloads');if(!dl){fla
   try{await dl.save({filename:nombreArch(vista,'jpg'),data:vista.blob})}catch(e){if(e.code!=='declined')flash('No se pudo descargar la imagen ('+e.code+').',true)}};
 $('rv-pdf').onclick=()=>descargar(vista.d,vista.numero,vista.firma);
 function ayudaCompartir(){$('rv-ayuda').hidden=false;$('rv-img').classList.add('marca');setTimeout(()=>$('rv-img').classList.remove('marca'),1600);$('rv-img').scrollIntoView({behavior:'smooth',block:'center'})}
-$('rv-comp').onclick=async()=>{
+// compartir al grupo: si se completa, el remito queda marcado como enviado (lo controla el resumen de las 20:30)
+const PEND_COMP='swift_pend_comp';
+function marcarCompartido(n){
+  try{if(localStorage.getItem(PEND_COMP)===n)localStorage.removeItem(PEND_COMP)}catch(_){}
+  const r=remitos.find(x=>x.numero===n); // solo remitos que todavía no pasaron a la planilla (los de hoy)
+  if(db&&r&&!r.cargado&&!r.compartido&&r.firma&&r.firma!=='srv')db.doc('remitos/'+n).update({compartido:new Date().toISOString()});
+}
+async function compartirVista(auto){
   try{const f=new File([vista.blob],nombreArch(vista,'jpg'),{type:'image/jpeg'});
-    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Remito '+vista.numero});return}}
-  catch(e){if(e&&e.name==='AbortError')return}
-  ayudaCompartir()}; // el navegador no deja compartir desde acá: se comparte manteniendo apretada la imagen
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Remito '+vista.numero});marcarCompartido(vista.numero);return}}
+  catch(e){if(auto||(e&&e.name==='AbortError'))return}
+  if(!auto)ayudaCompartir()}
+$('rv-comp').onclick=()=>compartirVista(false); // el navegador no deja compartir desde acá: se comparte manteniendo apretada la imagen
 function telWA(t){let n=String(t||'').replace(/\D/g,'');if(!n)return '';if(n.startsWith('54'))n=n.slice(2);if(n.startsWith('0'))n=n.slice(1);if(n.length>10)n=n.replace(/^(\d{2,4})15/,'$1');if(!n.startsWith('9'))n='9'+n;return '54'+n}
 function linkWA(v){const d=v.d;const txt=`Remito ${v.numero} - ${d.cliente.nombre} - ${d.fecha.split('-').reverse().join('/')}\n`+d.items.map(i=>`${fkg(i.kg)} kg ${i.nombre} x $${fmt(i.precio)} = $${fmt(i.total)}`).join('\n')+`\nTOTAL $${fmt(d.total)}`+'\n\n'+OBS_PAGO.join('\n')+(d.obs?'\n'+d.obs:'');
   const tel=telWA(d.cliente.tel);return 'https://wa.me/'+(tel||'')+'?text='+encodeURIComponent(txt)}
@@ -1049,6 +1057,9 @@ async function guardarRemito(conFirma){
   if(reps.length&&!await preguntar({titulo:'Cajas repetidas',texto:'La misma etiqueta está cargada más de una vez. ¿Guardar igual?',si:'Guardar igual'}))return;
   const bajos=lineas().filter(l=>l.bajo);
   if(!EMP&&bajos.length&&!await preguntar({titulo:'⚠ Precio bajo el mínimo',si:'Guardar igual',peligro:true,texto:'Estos cortes quedan por debajo del mínimo (costo + $ '+fmt(MARGEN)+', redondeado a la centena):\n'+bajos.map(l=>`${l.nombre}: $ ${fmt(l.precio)} (mínimo $ ${fmt(minimo(l.costo))})`).join('\n')+'\n\n¿Guardar igual?'}))return;
+  if(EMP&&!editando){const p=(()=>{try{return localStorage.getItem(PEND_COMP)}catch(_){return null}})();const pr=p&&remitos.find(x=>x.numero===p);
+    if(pr&&!pr.anulado&&!pr.compartido){flash('Antes de hacer otro remito, mandá el '+p+' al grupo de WhatsApp.',true);await mostrarRemito(pr,pr.numero,pr.firma);return}
+    if(p&&(!pr||pr.anulado||pr.compartido))try{localStorage.removeItem(PEND_COMP)}catch(_){}}
   if(!editando){const igual=remitos.find(r=>!r.anulado&&r.clienteId===d.clienteId&&r.fecha===d.fecha&&r.total===d.total);
     if(igual&&!await preguntar({titulo:'¿Remito repetido?',texto:`Ya guardaste el remito ${igual.numero} para ${d.cliente.nombre} hoy, con el mismo total ($ ${fmt(d.total)}). ¿Guardar otro igual?`,si:'Guardar otro'}))return}
   $('guardar').disabled=$('guardarSF').disabled=true;
@@ -1066,7 +1077,8 @@ async function guardarRemito(conFirma){
     if($('guardarPrecios').checked){const v=clientes[d.clienteId];const c={...v,precios:{...(v.precios||{}),...Object.fromEntries(d.items.map(i=>[i.key||i.code,i.precio]))}};clientes[d.clienteId]=c;await db.doc('clientes/'+d.clienteId).set(c)}
     if(window.__pedidoListo)await window.__pedidoListo(numero);
     guardadoId=numero; flash(firma?`Remito ${numero} guardado con la firma.`:`Remito ${numero} guardado SIN FIRMAR. Lo firmás después desde Historial → Firmar.`);
-    if(firma)await mostrarRemito(d,numero,firma); else {$('nuevo').click();flash(`Remito ${numero} guardado SIN FIRMAR. Lo firmás después desde Historial → Firmar.`)} // sin firmar: sin vista previa y pantalla limpia
+    if(firma&&!String(numero).startsWith('T-'))try{localStorage.setItem(PEND_COMP,numero)}catch(_){}
+    if(firma){await mostrarRemito(d,numero,firma);compartirVista(true)} else {$('nuevo').click();flash(`Remito ${numero} guardado SIN FIRMAR. Lo firmás después desde Historial → Firmar.`)} // sin firmar: sin vista previa y pantalla limpia
   }catch(e){flash(e&&e.code==='sin_senal'?e.message:'No se pudo guardar el remito ('+((e&&(e.message||e.code))||'error')+'). Probá de nuevo.',true)}
   $('guardar').disabled=$('guardarSF').disabled=false;
 }
@@ -1079,7 +1091,7 @@ $('nuevo').onclick=()=>{salirCorreccion();$('terceros').checked=false;cajas=[];$
 function renderHist(){
   if(!remitos.length){$('hist').innerHTML='<div class="empty">Todavía no hay remitos guardados. Cuando guardes el primero, aparece acá con su estado de carga en la planilla.</div>';return}
   $('hist').innerHTML=remitos.map((r,i)=>`<div class="hitem${r.anulado?' anul':''}"><div><div class="t">${r.numero} · ${r.cliente?.nombre||''}</div><div class="s">${(r.fecha||'').split('-').reverse().join('/')} · ${r.items?.length||0} corte(s) · recibió ${r.recibe||'—'}${r.corregido?' · corregido':''}${r.hechoPor==='repartidor'?' · <b>hecho por el repartidor</b>':''}${(()=>{const cs=r.cajas||[],m=cs.filter(c=>c.raw==='manual').length;return cs.length?` · <span class="${m&&r.hechoPor==='repartidor'?'pill warn':''}">${m?m+' de '+cs.length+' caja(s) a mano':'todas con lector'}</span>`:''})()}${r.anulado?' · anulado: '+(r.motivo||''):''}</div></div>
-   <div class="r"><div class="mono">$ ${fmt(r.total||0)}</div><div class="hacc">${r.anulado?'<span class="pill warn">Anulado</span>':(r.firma?'<span class="pill ok">✓ Firmado</span>':'<span class="pill warn">Sin firmar</span>')+(r.cargado?'<span class="pill ok">En planilla</span>':'<span class="pill pend">Sin cargar</span>')}${!r.anulado&&!r.firma?`<button class="btn small" data-a="fir" data-i="${i}">Firmar</button>`:''}<button class="btn ghost small" data-a="ver" data-i="${i}">Ver</button>${EMP||r.anulado||r.cargado?'':`<button class="btn ghost small" data-a="cor" data-i="${i}">Corregir</button>`}${EMP||r.anulado?'':`<button class="btn ghost small" data-a="anu" data-i="${i}">Anular</button>`}${EMP?'':`<button class="btn ghost small" data-a="eli" data-i="${i}">Eliminar</button>`}</div></div></div>`).join('');
+   <div class="r"><div class="mono">$ ${fmt(r.total||0)}</div><div class="hacc">${r.anulado?'<span class="pill warn">Anulado</span>':(r.firma?'<span class="pill ok">✓ Firmado</span>':'<span class="pill warn">Sin firmar</span>')+(r.firma&&!r.cargado&&!r.tercero?(r.compartido?'<span class="pill ok">📤 Enviado</span>':'<span class="pill warn">Sin enviar al grupo</span>'):'')+(r.cargado?'<span class="pill ok">En planilla</span>':'<span class="pill pend">Sin cargar</span>')}${!r.anulado&&!r.firma?`<button class="btn small" data-a="fir" data-i="${i}">Firmar</button>`:''}<button class="btn ghost small" data-a="ver" data-i="${i}">Ver</button>${EMP||r.anulado||r.cargado?'':`<button class="btn ghost small" data-a="cor" data-i="${i}">Corregir</button>`}${EMP||r.anulado?'':`<button class="btn ghost small" data-a="anu" data-i="${i}">Anular</button>`}${EMP?'':`<button class="btn ghost small" data-a="eli" data-i="${i}">Eliminar</button>`}</div></div></div>`).join('');
   $('hist').querySelectorAll('button').forEach(b=>b.onclick=()=>{const r=remitos[+b.dataset.i];
     if(b.dataset.a==='ver')mostrarRemito(r,r.numero,r.firma);
     else if(b.dataset.a==='cor')corregir(r);
