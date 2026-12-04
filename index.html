@@ -340,6 +340,7 @@ const fmt=n=>Math.round(n).toLocaleString('es-AR');
 const fkg3=n=>n.toLocaleString('es-AR',{minimumFractionDigits:3,maximumFractionDigits:3});
 const fkg=n=>n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
 let db=null, clientes={}, cajas=[], precios={}, remitos=[], guardadoId=null, COSTOS={}, LISTA={}, editando=null;
+window.remitos_todos=()=>remitos;
 const EMP=(()=>{try{return localStorage.getItem('swift_modo')==='repartidor'}catch(_){return false}})(); // modo repartidor: no puede cambiar precios (21/11)
 if(EMP)document.documentElement.classList.add('emp');
 const MARGEN=2000; // costo c/IVA + $2.000, igual que la planilla
@@ -1089,10 +1090,12 @@ $('nuevo').onclick=()=>{salirCorreccion();$('terceros').checked=false;cajas=[];$
 
 // ---- historial
 function renderHist(){
-  if(!remitos.length){$('hist').innerHTML='<div class="empty">Todavía no hay remitos guardados. Cuando guardes el primero, aparece acá con su estado de carga en la planilla.</div>';return}
+  // modo repartidor: solo ve los remitos que hizo él hoy; el historial completo queda solo para el dueño (4/12)
+  const remitos=EMP?window.remitos_todos().filter(r=>r.hechoPor==='repartidor'&&r.fecha===hoy()):window.remitos_todos();
+  if(!remitos.length){if(EMP){$('hist').innerHTML='<div class="empty">Todavía no hiciste remitos hoy.</div>';return}$('hist').innerHTML='<div class="empty">Todavía no hay remitos guardados. Cuando guardes el primero, aparece acá con su estado de carga en la planilla.</div>';return}
   $('hist').innerHTML=remitos.map((r,i)=>`<div class="hitem${r.anulado?' anul':''}"><div><div class="t">${r.numero} · ${r.cliente?.nombre||''}</div><div class="s">${(r.fecha||'').split('-').reverse().join('/')} · ${r.items?.length||0} corte(s) · recibió ${r.recibe||'—'}${r.corregido?' · corregido':''}${r.hechoPor==='repartidor'?' · <b>hecho por el repartidor</b>':''}${(()=>{const cs=r.cajas||[],m=cs.filter(c=>c.raw==='manual').length;return cs.length?` · <span class="${m&&r.hechoPor==='repartidor'?'pill warn':''}">${m?m+' de '+cs.length+' caja(s) a mano':'todas con lector'}</span>`:''})()}${r.anulado?' · anulado: '+(r.motivo||''):''}</div></div>
    <div class="r"><div class="mono">$ ${fmt(r.total||0)}</div><div class="hacc">${r.anulado?'<span class="pill warn">Anulado</span>':(r.firma?'<span class="pill ok">✓ Firmado</span>':'<span class="pill warn">Sin firmar</span>')+(r.firma&&!r.cargado&&!r.tercero?(r.compartido?'<span class="pill ok">📤 Enviado</span>':'<span class="pill warn">Sin enviar al grupo</span>'):'')+(r.cargado?'<span class="pill ok">En planilla</span>':'<span class="pill pend">Sin cargar</span>')}${!r.anulado&&!r.firma?`<button class="btn small" data-a="fir" data-i="${i}">Firmar</button>`:''}<button class="btn ghost small" data-a="ver" data-i="${i}">Ver</button>${EMP||r.anulado||r.cargado?'':`<button class="btn ghost small" data-a="cor" data-i="${i}">Corregir</button>`}${EMP||r.anulado?'':`<button class="btn ghost small" data-a="anu" data-i="${i}">Anular</button>`}${EMP?'':`<button class="btn ghost small" data-a="eli" data-i="${i}">Eliminar</button>`}</div></div></div>`).join('');
-  $('hist').querySelectorAll('button').forEach(b=>b.onclick=()=>{const r=remitos[+b.dataset.i];
+  $('hist').querySelectorAll('button').forEach(b=>b.onclick=()=>{const r=remitos[+b.dataset.i]; /* lista filtrada de renderHist */
     if(b.dataset.a==='ver')mostrarRemito(r,r.numero,r.firma);
     else if(b.dataset.a==='cor')corregir(r);
     else if(b.dataset.a==='fir')abrirFirma(r);
