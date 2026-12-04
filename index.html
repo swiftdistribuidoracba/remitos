@@ -154,7 +154,7 @@ ul.fotolog li.err{border-color:var(--warn);color:var(--warn)}
 .etq{font-size:12px;color:var(--muted)}
 details summary{cursor:pointer;color:var(--muted);font-size:14px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-html.emp #guardarSF,html.emp #nuevoCli,html.emp #editCli,html.emp #tab-res,html.emp #view-res,html.emp #terceros-l,html.emp #prep-armar{display:none!important}
+html.emp #nuevoCli,html.emp #editCli,html.emp #tab-res,html.emp #view-res,html.emp #terceros-l,html.emp #prep-armar{display:none!important}
 .prep-it{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .prep-it:first-child{border-top:0}
 .prep-row{display:flex;gap:6px;align-items:center;margin:4px 0}.prep-row select{flex:1;min-width:0}.prep-row input{width:90px}
@@ -904,7 +904,7 @@ $('fm-guardar').onclick=async()=>{
   const firma=o.toDataURL('image/jpeg',0.7);
   $('fm-guardar').disabled=true;
   try{const nuevo={...r,firma,recibe,dni:$('fm-dni').value.trim(),sinFirma:false,firmadoEl:new Date().toISOString()};
-    await db.collection('remitos').doc(r.numero).set(nuevo);$('fm').hidden=true;flash(`Remito ${r.numero} firmado y guardado.`);await mostrarRemito(nuevo,r.numero,firma)}
+    await db.collection('remitos').doc(r.numero).set(nuevo);$('fm').hidden=true;flash(`Remito ${r.numero} firmado y guardado.`);if(!String(r.numero).startsWith('T-'))try{localStorage.setItem(PEND_COMP,r.numero)}catch(_){}await mostrarRemito(nuevo,r.numero,firma);compartirVista(true)}
   catch(e){flash('No se pudo guardar la firma ('+(e.code||e.message)+').',true)}
   $('fm-guardar').disabled=false;
 };
@@ -1084,7 +1084,7 @@ async function guardarRemito(conFirma){
   $('guardar').disabled=$('guardarSF').disabled=false;
 }
 $('guardar').onclick=()=>guardarRemito(true);
-$('guardarSF').onclick=async()=>{if(EMP)return;if(firmado&&!await preguntar({titulo:'Hay una firma dibujada',texto:'¿Guardar el remito con esa firma?',si:'Guardar con firma'}))return;guardarRemito(false)};
+$('guardarSF').onclick=async()=>{if(firmado&&!await preguntar({titulo:'Hay una firma dibujada',texto:'¿Guardar el remito con esa firma?',si:'Guardar con firma'}))return;guardarRemito(false)};
 $('pdf').onclick=async()=>{const d=datosRemito();const err=validar(d,false);if(err){flash(err,true);return}await mostrarRemito(d,guardadoId||'BORRADOR',firmado?firmaPNG():null)};
 $('nuevo').onclick=()=>{salirCorreccion();$('terceros').checked=false;cajas=[];$('cliente').value='';showCliente();precios={};$('lecmsg').textContent='';$('fotolog').innerHTML='';$('fotomsg').hidden=true;$('fotolog').hidden=true;$('kg').value='';corteSel=null;renderChips();$('rv').hidden=true;guardadoId=null;$('recibe').value='';$('dni').value='';$('obs').value='';$('borrarFirma').click();$('fecha').value=hoy();render();window.scrollTo({top:0})};
 
