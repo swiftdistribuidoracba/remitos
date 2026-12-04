@@ -45,8 +45,10 @@
 
   // ---- bajar todo de la planilla
   let cargado=false;
+  let errBajar=false;
   async function bajar(){
-    const j=await api('todo');
+    let j;try{j=await api('todo')}catch(e){errBajar=true;estado();throw e}
+    errBajar=false;
     // lo que todavía está en la cola manda sobre lo que vino de la planilla
     const pend={};cola.forEach(op=>{pend[op.col+'/'+op.id]=op});
     const mezcla=(col,nuevo)=>{const out=Object.assign({},nuevo);Object.keys(pend).forEach(k=>{const [c,id]=k.split('/');if(c!==col)return;const op=pend[k];if(op.tipo==='borrar')delete out[id];else out[id]=op.datos});return out};
@@ -72,7 +74,8 @@
 
   // ---- indicador de conexión (arriba a la derecha)
   function estado(){const el=document.getElementById('sync');if(!el)return;
-    const n=cola.length;el.className='sync '+(n?'pend':(navigator.onLine&&cargado?'ok':'off'));
+    const n=cola.length;if(!n&&errBajar&&navigator.onLine){el.className='sync pend';el.textContent='⚠ Sin actualizar · tocá';return}
+    el.className='sync '+(n?'pend':(navigator.onLine&&cargado?'ok':'off'));
     el.textContent=n?`⏳ ${n} sin subir`:(navigator.onLine?(cargado?'✓ Sincronizado':'Conectando…'):'Sin señal')}
   window.addEventListener('online',()=>{subir();bajar().catch(()=>{});estado()});window.addEventListener('offline',estado);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){subir();bajar().catch(()=>{})}});
@@ -104,5 +107,7 @@
   const downloads={async save({filename,data}){const u=URL.createObjectURL(data);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}};
 
   window.claude={use:async n=>n==='db'?db:n==='downloads'?downloads:null};
-  window.addEventListener('DOMContentLoaded',()=>{estado();bajar().then(subir).catch(e=>{console.warn(e);estado()})});
+  window.addEventListener('DOMContentLoaded',()=>{
+    const sy=document.getElementById('sync');if(sy)sy.onclick=()=>{sy.className='sync off';sy.textContent='Actualizando…';subir();bajar().catch(()=>{})};
+    estado();bajar().then(subir).catch(e=>{console.warn(e);estado()})});
 })();
