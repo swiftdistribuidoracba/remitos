@@ -1567,9 +1567,10 @@ function iniciarPedidos(){
     const pend=PREPS.filter(p=>!p.done&&!p.descartado).sort((a,b)=>a.at.localeCompare(b.at));
     $('prep-tit').textContent=EMP?'Remitos preparados':'Remitos para el repartidor';
     $('prep-list').innerHTML=pend.length?pend.map(p=>`<div class="prep-it"><div><div class="t"><b>${esc(p.name)}</b></div><div class="s hint">${p.items.map(i=>esc(i.cut)+' $ '+fmt(i.precio)).join(' · ')}${p.obs?'<br>📝 '+esc(p.obs):''}</div></div>
-      <div class="hacc">${EMP?`<button class="btn small" data-u="${p.id}">Usar</button>`:`<button class="btn ghost small" data-b="${p.id}">Borrar</button>`}</div></div>`).join('')
+      <div class="hacc">${EMP?`<button class="btn small" data-u="${p.id}">Usar</button>`:`<button class="btn ghost small" data-e="${p.id}">Editar</button><button class="btn ghost small" data-b="${p.id}">Borrar</button>`}</div></div>`).join('')
       :`<div class="empty">${EMP?'No hay remitos preparados. Si no tenés uno, elegí el cliente abajo: los precios salen de la lista y no se pueden cambiar.':'No hay remitos preparados pendientes.'}</div>`;
     $('prep-list').querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>usar(PREPS.find(p=>p.id===b.dataset.u)));
+    $('prep-list').querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>editar(PREPS.find(p=>p.id===b.dataset.e)));
     $('prep-list').querySelectorAll('[data-b]').forEach(b=>b.onclick=async()=>{const p=PREPS.find(x=>x.id===b.dataset.b);
       if(!await preguntar({titulo:'Borrar remito preparado',texto:p.name+'\nEl repartidor ya no lo va a ver.',si:'Borrar',peligro:true}))return;
       await db.doc('pedidos/'+p.id).set({...p,done:true,descartado:true})});
@@ -1602,6 +1603,11 @@ function iniciarPedidos(){
     if(p)await db.doc('pedidos/'+p.id).set({...p,done:true,remito:numero,entregado:new Date().toISOString()});activo=null;guardarActivo();$('cliente').disabled=false;mostrarActivo()};
 
   // ---- armar preparado (solo dueño)
+  let editId=null;
+  function modoEdicion(p){editId=p?p.id:null;$('prep-guardar').textContent=p?'Guardar cambios':'Guardar remito preparado';
+    $('prep-armar').querySelector('summary').textContent=p?'Editando el remito preparado de '+p.name:'Preparar un remito para el repartidor'}
+  function editar(p){if(!p)return;modoEdicion(p);llenarCli();$('prep-cli').value=p.clienteId;$('prep-rows').innerHTML='';
+    p.items.forEach(i=>filaCorte(i.code,i.precio));$('prep-obs').value=p.obs||'';$('prep-armar').open=true;$('prep-armar').scrollIntoView({behavior:'smooth',block:'start'})}
   function filaCorte(code,precio){
     const d=document.createElement('div');d.className='prep-row';
     d.innerHTML=`<select class="pc">${'<option value="">Corte…</option>'+cortesConCosto().map(c=>`<option value="${c}"${c===code?' selected':''}>${esc(PRODUCTOS[c])}</option>`).join('')}</select><input class="pp" inputmode="numeric" placeholder="Precio" value="${precio||''}"><button class="x" aria-label="Quitar">×</button>`;
@@ -1618,10 +1624,13 @@ function iniciarPedidos(){
     if(!items.length){flash('Agregá al menos un corte.',true);return}
     if(items.some(i=>!i.precio)){flash('Falta el precio de algún corte.',true);return}
     const it=items.map(i=>({code:i.code,cut:PRODUCTOS[i.code],qty:0,precio:i.precio}));
-    const id='prep-'+Date.now().toString(36);
-    const doc={id,tipo:'preparado',name:c.nombre,clienteId:cid,items:it,total:0,obs:$('prep-obs').value.trim(),at:new Date().toISOString(),done:false,firma:'prep|'+id};
+    const prev=editId&&PREPS.find(p=>p.id===editId);
+    if(editId&&(!prev||prev.done)){flash('Ese remito preparado ya lo usó el repartidor: corregí el remito desde Historial.',true);modoEdicion(null);return}
+    const id=prev?prev.id:'prep-'+Date.now().toString(36);
+    const doc={id,tipo:'preparado',name:c.nombre,clienteId:cid,items:it,total:0,obs:$('prep-obs').value.trim(),at:prev?prev.at:new Date().toISOString(),done:false,firma:'prep|'+id};
+    if(prev)doc.editado=new Date().toISOString();
     $('prep-guardar').disabled=true;
-    try{await db.doc('pedidos/'+id).set(doc);flash('Remito preparado para '+c.nombre+'. El repartidor ya lo puede usar.');$('prep-rows').innerHTML='';$('prep-obs').value='';$('prep-cli').value='';$('prep-armar').open=false}
+    try{await db.doc('pedidos/'+id).set(doc);flash(prev?'Cambios guardados en el remito preparado de '+c.nombre+'.':'Remito preparado para '+c.nombre+'. El repartidor ya lo puede usar.');modoEdicion(null);$('prep-rows').innerHTML='';$('prep-obs').value='';$('prep-cli').value='';$('prep-armar').open=false}
     catch(e){flash('No se pudo guardar ('+(e.message||e.code||'error')+').',true)}
     $('prep-guardar').disabled=false;
   };
@@ -1643,6 +1652,8 @@ function iniciarPedidos(){
   (async()=>{const d=await window.claude.use('db');
     d.collection('pedidos').orderBy('at','desc').limit(200).onSnapshot(s=>{PREPS=s.docs.map(x=>x.data()).filter(p=>p&&p.tipo==='preparado');
       if(activo&&!PREPS.some(p=>p.id===activo.id&&!p.done)){activo=null;guardarActivo()}
+      // si el dueño editó el preparado que el repartidor está usando, se toman los precios nuevos
+      if(activo){const p=PREPS.find(x=>x.id===activo.id);if(p&&JSON.stringify(p.items)!==JSON.stringify(activo.items)){activo.items=p.items;activo.obs=p.obs||'';guardarActivo();aplicarPrecios();render()}}
       renderPreps()},()=>{});
   })();
   renderPreps();
